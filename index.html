@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Street View JSON Generator</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<style>
+  #map { height: 600px; width: 100%; margin-top: 20px; }
+</style>
+</head>
+<body>
+<h2>Add Street View Link</h2>
+
+<label>Street View Link:</label><br>
+<input type="text" id="link" size="80" style="width: 100%; box-sizing: border-box"><br><br>
+
+<label>Panorama Date (e.g., 2024-07):</label><br>
+<input type="text" id="panoDate"><br><br>
+
+<label><input type="checkbox" id="useZoom"> Use zoom from FOV</label><br><br>
+
+<button id="addBtn">Add to JSON</button>
+<button id="downloadBtn">Download JSON</button>
+
+<h3>List of Added Points:</h3>
+<ul id="list"></ul>
+
+<div id="map"></div>
+
+<script>
+let coordinates = [];
+let markers = [];
+
+const map = L.map('map').setView([51.505, -0.09], 13);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  attribution: '&copy; OpenStreetMap contributors'
+}).addTo(map);
+
+function parseStreetViewLink(link, useZoom) {
+  let lat, lng, heading = 0, pitch = 0, fov = 90, zoom = 1, panoId = null;
+
+  const atMatch = link.match(/@(-?\d+\.\d+),(-?\d+\.\d+),3a,([-\d.]+)y,([-\d.]+)h,([-\d.]+)t/);
+  if (atMatch) {
+    lat = parseFloat(atMatch[1]);
+    lng = parseFloat(atMatch[2]);
+    fov = parseFloat(atMatch[3]);
+    heading = parseFloat(atMatch[4]);
+    pitch = parseFloat(atMatch[5]) - 90;
+  } else {
+    const match = link.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+    if (!match) return null;
+    lat = parseFloat(match[1]);
+    lng = parseFloat(match[2]);
+  }
+
+  const panoMatch = link.match(/!1s([a-zA-Z0-9_-]{10,})/);
+  if (panoMatch) panoId = panoMatch[1];
+
+  if (useZoom) {
+    zoom = Math.log(180 / fov) / Math.log(2);
+  } else {
+    zoom = 1;
+  }
+
+  return { lat, lng, heading, pitch, fov, zoom, panoId };
+}
+
+function addPointToListAndMap(point) {
+  const li = document.createElement("li");
+  li.textContent = `lat: ${point.lat}, lng: ${point.lng}, heading: ${point.heading}, pitch: ${point.pitch}, zoom: ${point.zoom.toFixed(2)}, panoId: ${point.panoId}, panoDate: ${point.extra.panoDate}`;
+  document.getElementById("list").appendChild(li);
+
+  const marker = L.marker([point.lat, point.lng]).addTo(map);
+  marker.bindPopup(`
+    <b>Heading:</b> ${point.heading}°<br>
+    <b>Pitch:</b> ${point.pitch}°<br>
+    <b>Zoom:</b> ${point.zoom.toFixed(2)}
+  `);
+  markers.push(marker);
+}
+
+document.getElementById("addBtn").addEventListener("click", () => {
+  const link = document.getElementById("link").value.trim();
+  const panoDate = document.getElementById("panoDate").value.trim() || null;
+  const useZoom = document.getElementById("useZoom").checked;
+
+  if (!link) return alert("Please enter a link!");
+  const pointData = parseStreetViewLink(link, useZoom);
+  if (!pointData) return alert("Invalid link!");
+
+  const point = {
+    lat: pointData.lat,
+    lng: pointData.lng,
+    heading: pointData.heading,
+    pitch: pointData.pitch,
+    fov: pointData.fov,
+    zoom: pointData.zoom,
+    panoId: pointData.panoId,
+    countryCode: null,
+    stateCode: null,
+    extra: {
+      panoId: pointData.panoId,
+      panoDate
+    }
+  };
+
+  coordinates.push(point);
+  addPointToListAndMap(point);
+
+  document.getElementById("link").value = "";
+  document.getElementById("panoDate").value = "";
+});
+
+document.getElementById("downloadBtn").addEventListener("click", () => {
+  const data = { name: "StreetViewPoints", customCoordinates: coordinates };
+  const blob = new Blob([JSON.stringify(data, null, 2)], {type: "application/json"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "streetview.json";
+  a.click();
+  URL.revokeObjectURL(url);
+});
+</script>
+</body>
+</html>
